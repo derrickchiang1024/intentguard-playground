@@ -1,0 +1,40 @@
+# Computes the alignment verdict for every PR (including fork PRs).
+#
+# Security notes:
+# - Read-only permissions; fork PRs get no secrets and cannot post comments
+#   from this workflow. Posting happens in post-verdict.yml, which runs the
+#   trusted copy from `main` via workflow_run.
+# - We check out `main` of THIS repo (trusted), never the PR's code. The PR
+#   is read via the GitHub API only.
+# - NOT pull_request_target, by design.
+name: IntentGuard Verdict
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  verdict:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout trusted main (never the PR)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          repository: ${{ github.repository }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Compute verdict from PR metadata (API only)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/compute-verdict.mjs
+      - name: Upload verdict artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: intentguard-verdict
+          path: verdict-out/
+          retention-days: 3

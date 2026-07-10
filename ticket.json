@@ -1,0 +1,11 @@
+{
+  "key": "PLAY-42",
+  "title": "Add retry handling for failed invoice payments",
+  "description": "When an invoice payment fails, we currently give up immediately. Add retry handling with exponential backoff for failed invoice payment attempts. Acceptance criteria: failed invoice payment attempts are retried up to 3 times with exponential backoff; the payment webhook handler triggers the retry policy; retries are logged for observability.",
+  "outOfScopeTerms": ["subscription", "subscriptions", "cancellation", "pricing", "checkout", "marketing", "www", "landing"],
+  "url": "TICKET.md",
+  "cycle": {
+    "name": "Billing Reliability Sprint",
+    "goal": "Make invoice payment processing resilient: retries, better failure handling, and observability for payment errors."
+  }
+}

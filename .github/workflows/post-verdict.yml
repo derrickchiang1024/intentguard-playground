@@ -1,0 +1,58 @@
+# Posts/updates the single IntentGuard comment after verdict.yml finishes.
+#
+# Why a second workflow: pull_request runs from forks are (correctly)
+# read-only, so they can't comment. workflow_run always executes THIS file
+# from `main` with repo permissions — the standard safe pattern for
+# commenting on fork PRs without pull_request_target.
+#
+# The artifact content is influenced by the PR author (they could modify
+# verdict.yml on their branch), so we treat it as untrusted data: length
+# capped, posted only if it carries the IntentGuard marker, and it can do
+# nothing but be a comment.
+name: Post Verdict
+
+on:
+  workflow_run:
+    workflows: ["IntentGuard Verdict"]
+    types: [completed]
+
+permissions:
+  pull-requests: write
+  issues: write
+  actions: read
+
+jobs:
+  comment:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download verdict artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: intentguard-verdict
+          path: verdict-out
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Upsert the single IntentGuard comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const MARKER = '<!-- intentguard-comment -->';
+            const body = fs.readFileSync('verdict-out/comment.md', 'utf8').slice(0, 60000);
+            const prNumber = parseInt(fs.readFileSync('verdict-out/pr-number.txt', 'utf8').trim(), 10);
+            if (!Number.isInteger(prNumber) || prNumber <= 0) throw new Error('Bad PR number in artifact');
+            if (!body.includes(MARKER)) throw new Error('Refusing to post: marker missing');
+
+            const { owner, repo } = context.repo;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number: prNumber, per_page: 100
+            });
+            const mine = comments.find(c => c.body && c.body.includes(MARKER));
+            if (mine) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+              core.info(`Updated comment ${mine.id} on PR #${prNumber}`);
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number: prNumber, body });
+              core.info(`Created comment on PR #${prNumber}`);
+            }
